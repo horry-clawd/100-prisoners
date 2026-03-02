@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>100 Prisoners Problem — Cycle Insight</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #111827;
+      --panel-2: #0f172a;
+      --line: #263247;
+      --text: #dbe7ff;
+      --muted: #95a4c4;
+      --danger: #ef4444;
+      --good: #22c55e;
+      --accent: #60a5fa;
+      --warm: #f59e0b;
+    }
+    body {
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(59, 130, 246, 0.15), transparent 60%),
+        radial-gradient(1000px 600px at 100% 0%, rgba(239, 68, 68, 0.08), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .glass {
+      background: linear-gradient(180deg, rgba(17, 24, 39, 0.85), rgba(15, 23, 42, 0.75));
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      backdrop-filter: blur(8px);
+    }
+    .drawer {
+      transition: transform 180ms ease, border-color 180ms ease, background 220ms ease;
+      border: 1px solid #2d3b53;
+      background: linear-gradient(180deg, #1a2538, #131d2e);
+      color: #b8c5df;
+    }
+    .drawer.revealed {
+      background: linear-gradient(180deg, #17273d, #1a304a);
+      border-color: #5b7fb0;
+      color: #f1f6ff;
+    }
+    .drawer.active {
+      transform: translateY(-2px) scale(1.04);
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.55), 0 10px 24px rgba(0, 0, 0, 0.35);
+      border-color: #7cb4ff;
+    }
+    .drawer.hit {
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.7), 0 8px 20px rgba(34, 197, 94, 0.22);
+      border-color: rgba(34, 197, 94, 0.8);
+    }
+    .chip {
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(15, 23, 42, 0.85);
+    }
+    .mono { font-variant-numeric: tabular-nums; }
+    .pulse {
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100%{opacity:1}
+      50%{opacity:.45}
+    }
+    .bar {
+      transition: height 280ms ease, width 280ms ease;
+    }
+    .arrow {
+      marker-end: url(#arrowhead);
+      fill: none;
+      stroke-width: 1.5;
+      opacity: 0.78;
+    }
+    .node {
+      stroke-width: 1.4;
+    }
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      display: inline-block;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-500/30">
+  <main class="max-w-7xl mx-auto p-4 md:p-6 lg:p-10 space-y-5 md:space-y-6">
+    <header class="glass rounded-2xl p-5 md:p-7">
+      <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <p class="uppercase tracking-[0.2em] text-xs text-slate-400">Probability Puzzle</p>
+          <h1 class="text-2xl md:text-4xl font-semibold text-slate-100">100 Prisoners Problem</h1>
+          <p class="text-slate-300/90 mt-2 max-w-3xl text-sm md:text-base">A room of 100 drawers hides one random permutation. If every prisoner finds their own number in at most 50 openings, everyone lives. The mystery is in the cycle structure.</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="shuffleBtn" class="px-4 py-2 rounded-xl bg-blue-500/90 hover:bg-blue-400 text-white text-sm font-medium">Shuffle permutation</button>
+          <button id="revealBtn" class="px-4 py-2 rounded-xl bg-slate-700/90 hover:bg-slate-600 text-white text-sm font-medium">Reveal all slips</button>
+        </div>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-2 text-xs">
+        <span id="cycleSummary" class="chip px-3 py-1.5 rounded-full">Cycles: ...</span>
+        <span id="dangerSummary" class="chip px-3 py-1.5 rounded-full">Longest cycle: ...</span>
+        <span id="surviveSummary" class="chip px-3 py-1.5 rounded-full">Cycle strategy result: ...</span>
+      </div>
+    </header>
+
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <div class="xl:col-span-8 glass rounded-2xl p-4 md:p-5">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-medium text-slate-100">Cycle map of the permutation</h2>
+          <span class="text-xs text-slate-400">Red loops are fatal (&gt; 50)</span>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-700/60 bg-slate-950/35">
+          <svg id="cycleSvg" viewBox="0 0 1000 640" class="w-full h-[300px] sm:h-[420px] md:h-[500px]"></svg>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
+          <span><i class="legend-dot" style="background:#22c55e"></i> short cycle</span>
+          <span><i class="legend-dot" style="background:#ef4444"></i> dangerous cycle (&gt;50)</span>
+          <span><i class="legend-dot" style="background:#60a5fa"></i> current path</span>
+          <span><i class="legend-dot" style="background:#f59e0b"></i> opened by random strategy</span>
+        </div>
+      </div>
+
+      <div class="xl:col-span-4 glass rounded-2xl p-4 md:p-5 space-y-4">
+        <h2 class="font-medium text-slate-100">Prisoner walkthrough</h2>
+        <div class="grid grid-cols-2 gap-2 items-end">
+          <label class="text-xs text-slate-400 col-span-1">Prisoner #
+            <input id="prisonerInput" type="number" min="1" max="100" value="1" class="mt-1 w-full rounded-lg bg-slate-900/80 border border-slate-700 px-3 py-2 text-slate-100" />
+          </label>
+          <button id="cycleStepBtn" class="h-10 rounded-lg bg-emerald-500/90 hover:bg-emerald-400 text-slate-950 text-sm font-semibold">Cycle follow</button>
+        </div>
+        <button id="randomTryBtn" class="w-full h-10 rounded-lg bg-amber-400/90 hover:bg-amber-300 text-slate-950 text-sm font-semibold">Try random 50 drawers</button>
+        <button id="resetWalkBtn" class="w-full h-10 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm">Reset walkthrough</button>
+
+        <div class="rounded-xl border border-slate-700/70 bg-slate-900/45 p-3">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Walk log</p>
+          <div id="walkLog" class="mt-2 text-sm text-slate-200 max-h-44 overflow-auto space-y-1"></div>
+        </div>
+
+        <div class="rounded-xl border border-slate-700/70 bg-slate-900/45 p-3">
+          <p class="text-xs uppercase tracking-wide text-slate-400">Simulation</p>
+          <div class="mt-3 flex items-center gap-2">
+            <button id="sim100Btn" class="px-3 py-2 rounded-lg bg-indigo-500/90 hover:bg-indigo-400 text-white text-xs font-semibold">Run 100 trials</button>
+            <button id="sim1000Btn" class="px-3 py-2 rounded-lg bg-indigo-500/90 hover:bg-indigo-400 text-white text-xs font-semibold">Run 1000 trials</button>
+            <button id="stopSimBtn" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs">Stop</button>
+          </div>
+          <div class="mt-3 text-sm space-y-1 mono">
+            <p class="text-slate-300">Trials: <span id="simTrials">0</span></p>
+            <p class="text-slate-300">Random survived: <span id="simRandom">0</span> (<span id="simRandomPct">0.0%</span>)</p>
+            <p class="text-slate-300">Cycle survived: <span id="simCycle">0</span> (<span id="simCyclePct">0.0%</span>)</p>
+          </div>
+          <div class="mt-3 grid grid-cols-2 gap-3 items-end h-28">
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1">Random</div>
+              <div class="w-full h-20 rounded bg-slate-800/60 flex items-end p-1">
+                <div id="barRandom" class="bar w-full bg-amber-400/85 rounded" style="height:2%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1">Cycle</div>
+              <div class="w-full h-20 rounded bg-slate-800/60 flex items-end p-1">
+                <div id="barCycle" class="bar w-full bg-emerald-500/90 rounded" style="height:2%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="glass rounded-2xl p-4 md:p-5">
+      <h2 class="font-medium text-slate-100 mb-3">Drawer room (100 drawers)</h2>
+      <div id="drawerGrid" class="grid grid-cols-5 sm:grid-cols-10 gap-2"></div>
+    </section>
+
+    <details class="glass rounded-2xl p-4 md:p-5 group">
+      <summary class="cursor-pointer list-none flex items-center justify-between">
+        <h2 class="font-medium text-slate-100">Why the cycle strategy works (~31%)</h2>
+        <span class="text-xs text-slate-400 group-open:hidden">tap to reveal</span>
+      </summary>
+      <div class="mt-3 text-slate-300 text-sm leading-relaxed space-y-2">
+        <p>Any drawer arrangement is a permutation of 1..100, and every permutation decomposes into disjoint cycles.</p>
+        <p>Cycle-following means prisoner <em>k</em> walks along exactly the cycle containing <em>k</em>. They succeed if that cycle length is at most 50.</p>
+        <p>So everyone survives <strong>iff the permutation has no cycle longer than 50</strong>.</p>
+        <p>For lengths 51..100, a permutation can contain at most one such long cycle. The chance of having a cycle of exact length <em>l</em> is roughly 1/<em>l</em>. So:</p>
+        <p class="mono text-blue-300">P(long cycle) ≈ 1/51 + 1/52 + ... + 1/100 ≈ ln(100) − ln(50) = ln(2) ≈ 0.693</p>
+        <p>Therefore survival probability is about <strong>1 − ln(2) ≈ 0.307</strong>, i.e. ~31%.</p>
+        <p>Compare that with random opening: each prisoner has 1/2 chance, so all 100 survive with probability <span class="mono">(1/2)^100</span>, effectively zero.</p>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const N = 100;
+    const MAX_OPEN = 50;
+
+    const state = {
+      perm: [],
+      cycles: [],
+      cycleByNode: new Array(N).fill(-1),
+      revealedAll: false,
+      activePath: new Set(),
+      randomOpened: new Set(),
+      hitNode: null,
+      animating: false,
+      simRunning: false,
+      simToken: 0,
+    };
+
+    const palette = [
+      '#22c55e', '#10b981', '#34d399', '#14b8a6', '#06b6d4', '#38bdf8', '#60a5fa',
+      '#818cf8', '#a78bfa', '#c084fc', '#f472b6', '#fb7185', '#f97316', '#f59e0b'
+    ];
+
+    const els = {
+      shuffleBtn: document.getElementById('shuffleBtn'),
+      revealBtn: document.getElementById('revealBtn'),
+      cycleSvg: document.getElementById('cycleSvg'),
+      drawerGrid: document.getElementById('drawerGrid'),
+      prisonerInput: document.getElementById('prisonerInput'),
+      cycleStepBtn: document.getElementById('cycleStepBtn'),
+      randomTryBtn: document.getElementById('randomTryBtn'),
+      resetWalkBtn: document.getElementById('resetWalkBtn'),
+      walkLog: document.getElementById('walkLog'),
+      cycleSummary: document.getElementById('cycleSummary'),
+      dangerSummary: document.getElementById('dangerSummary'),
+      surviveSummary: document.getElementById('surviveSummary'),
+      sim100Btn: document.getElementById('sim100Btn'),
+      sim1000Btn: document.getElementById('sim1000Btn'),
+      stopSimBtn: document.getElementById('stopSimBtn'),
+      simTrials: document.getElementById('simTrials'),
+      simRandom: document.getElementById('simRandom'),
+      simCycle: document.getElementById('simCycle'),
+      simRandomPct: document.getElementById('simRandomPct'),
+      simCyclePct: document.getElementById('simCyclePct'),
+      barRandom: document.getElementById('barRandom'),
+      barCycle: document.getElementById('barCycle'),
+    };
+
+    function shuffledPermutation(n) {
+      const arr = Array.from({ length: n }, (_, i) => i);
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function analyzeCycles(perm) {
+      const seen = new Array(perm.length).fill(false);
+      const cycles = [];
+      const cycleByNode = new Array(perm.length).fill(-1);
+      for (let i = 0; i < perm.length; i++) {
+        if (seen[i]) continue;
+        const cyc = [];
+        let cur = i;
+        while (!seen[cur]) {
+          seen[cur] = true;
+          cyc.push(cur);
+          cur = perm[cur];
+        }
+        const id = cycles.length;
+        cyc.forEach(node => cycleByNode[node] = id);
+        cycles.push(cyc);
+      }
+      cycles.sort((a, b) => b.length - a.length);
+      const remap = new Array(cycleByNode.length);
+      cycles.forEach((cyc, idx) => cyc.forEach(node => remap[node] = idx));
+      return { cycles, cycleByNode: remap };
+    }
+
+    function cycleColor(cycleIndex, len) {
+      if (len > MAX_OPEN) return '#ef4444';
+      return palette[cycleIndex % palette.length];
+    }
+
+    function nodePositions() {
+      const W = 1000, H = 640;
+      const cx = W / 2, cy = H / 2;
+      const r = Math.min(W, H) * 0.39;
+      const pos = Array.from({ length: N }, (_, i) => {
+        const a = -Math.PI / 2 + (2 * Math.PI * i) / N;
+        return {
+          x: cx + r * Math.cos(a),
+          y: cy + r * Math.sin(a),
+        };
+      });
+      return pos;
+    }
+
+    function arcPath(a, b) {
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const bend = 0.18;
+      const cx = mx - dy * bend;
+      const cy = my + dx * bend;
+      return `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+    }
+
+    function renderCycleSvg() {
+      const pos = nodePositions();
+      const svg = els.cycleSvg;
+      const defs = `
+        <defs>
+          <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L6,3 z" fill="#9aa7bf" />
+          </marker>
+        </defs>
+      `;
+
+      let arrows = '';
+      for (let i = 0; i < N; i++) {
+        const j = state.perm[i];
+        const cycIdx = state.cycleByNode[i];
+        const cycLen = state.cycles[cycIdx].length;
+        const base = cycleColor(cycIdx, cycLen);
+        let stroke = base;
+        let width = 1.5;
+        let op = 0.45;
+        if (state.randomOpened.has(i)) {
+          stroke = '#f59e0b';
+          width = 2.2;
+          op = 0.9;
+        }
+        if (state.activePath.has(i)) {
+          stroke = '#60a5fa';
+          width = 2.8;
+          op = 1;
+        }
+        arrows += `<path class="arrow" d="${arcPath(pos[i], pos[j])}" stroke="${stroke}" stroke-width="${width}" opacity="${op}" />`;
+      }
+
+      let nodes = '';
+      for (let i = 0; i < N; i++) {
+        const cycIdx = state.cycleByNode[i];
+        const cycLen = state.cycles[cycIdx].length;
+        let fill = cycleColor(cycIdx, cycLen);
+        let stroke = '#0b1220';
+        let radius = 7.2;
+        if (state.activePath.has(i)) {
+          fill = '#60a5fa';
+          radius = 8.8;
+          stroke = '#cde4ff';
+        } else if (state.randomOpened.has(i)) {
+          fill = '#f59e0b';
+          stroke = '#ffe8bf';
+          radius = 8.2;
+        }
+        if (state.hitNode === i) {
+          fill = '#22c55e';
+          stroke = '#ecffe7';
+          radius = 9.5;
+        }
+        const lbl = (i + 1).toString();
+        nodes += `
+          <g>
+            <circle class="node" cx="${pos[i].x.toFixed(2)}" cy="${pos[i].y.toFixed(2)}" r="${radius}" fill="${fill}" stroke="${stroke}" />
+            ${i % 5 === 0 ? `<text x="${(pos[i].x + 11).toFixed(2)}" y="${(pos[i].y - 9).toFixed(2)}" font-size="10" fill="#99aac7">${lbl}</text>` : ''}
+          </g>
+        `;
+      }
+
+      svg.innerHTML = defs + arrows + nodes;
+    }
+
+    function renderDrawers() {
+      const fragment = document.createDocumentFragment();
+      for (let i = 0; i < N; i++) {
+        const btn = document.createElement('button');
+        const reveal = state.revealedAll || state.activePath.has(i) || state.randomOpened.has(i) || state.hitNode === i;
+        const isActive = state.activePath.has(i) || state.randomOpened.has(i);
+        const isHit = state.hitNode === i;
+        btn.className = `drawer rounded-lg h-14 text-[11px] leading-tight p-1 flex flex-col justify-center items-center ${reveal ? 'revealed' : ''} ${isActive ? 'active' : ''} ${isHit ? 'hit' : ''}`;
+        btn.innerHTML = `
+          <span class="opacity-80">D${i + 1}</span>
+          <span class="font-semibold">${reveal ? state.perm[i] + 1 : '??'}</span>
+        `;
+        btn.title = reveal ? `Drawer ${i + 1} contains ${state.perm[i] + 1}` : `Drawer ${i + 1}`;
+        fragment.appendChild(btn);
+      }
+      els.drawerGrid.innerHTML = '';
+      els.drawerGrid.appendChild(fragment);
+    }
+
+    function updateSummaries() {
+      const lengths = state.cycles.map(c => c.length).sort((a, b) => b - a);
+      const long = lengths[0];
+      const danger = long > MAX_OPEN;
+      const shortCount = lengths.filter(x => x <= MAX_OPEN).length;
+      const dangerCount = lengths.length - shortCount;
+
+      els.cycleSummary.textContent = `Cycles: ${lengths.length} total (${shortCount} safe, ${dangerCount} dangerous)`;
+      els.dangerSummary.textContent = `Longest cycle: ${long} ${danger ? '⚠️' : '✅'}`;
+      els.surviveSummary.textContent = danger
+        ? 'Cycle strategy result: everyone dies (a cycle > 50 exists)'
+        : 'Cycle strategy result: everyone survives';
+      els.surviveSummary.style.borderColor = danger ? 'rgba(239,68,68,.5)' : 'rgba(34,197,94,.5)';
+    }
+
+    function log(msg, type = 'info') {
+      const p = document.createElement('p');
+      p.className = type === 'bad' ? 'text-red-300' : type === 'good' ? 'text-emerald-300' : 'text-slate-200';
+      p.textContent = msg;
+      els.walkLog.prepend(p);
+      while (els.walkLog.children.length > 16) els.walkLog.removeChild(els.walkLog.lastChild);
+    }
+
+    function resetWalk() {
+      state.activePath.clear();
+      state.randomOpened.clear();
+      state.hitNode = null;
+      state.animating = false;
+      renderCycleSvg();
+      renderDrawers();
+    }
+
+    function sleep(ms) {
+      return new Promise(res => setTimeout(res, ms));
+    }
+
+    async function cycleWalk(prisoner) {
+      if (state.animating) return;
+      resetWalk();
+      state.animating = true;
+      let cur = prisoner;
+      log(`Prisoner ${prisoner + 1} starts at drawer ${prisoner + 1}.`);
+      for (let step = 1; step <= MAX_OPEN; step++) {
+        state.activePath.add(cur);
+        renderCycleSvg();
+        renderDrawers();
+        await sleep(380);
+        const slip = state.perm[cur];
+        log(`Step ${step}: opened drawer ${cur + 1}, found slip ${slip + 1}.`);
+        if (slip === prisoner) {
+          state.hitNode = cur;
+          renderCycleSvg();
+          renderDrawers();
+          log(`Success in ${step} steps. Prisoner ${prisoner + 1} found their number.`, 'good');
+          state.animating = false;
+          return;
+        }
+        cur = slip;
+        await sleep(220);
+      }
+      log(`Failed after 50 opens. Prisoner ${prisoner + 1} did not find their number.`, 'bad');
+      state.animating = false;
+    }
+
+    function randomUnique(k, n) {
+      const arr = Array.from({ length: n }, (_, i) => i);
+      for (let i = 0; i < k; i++) {
+        const j = i + Math.floor(Math.random() * (n - i));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr.slice(0, k);
+    }
+
+    async function randomTry(prisoner) {
+      if (state.animating) return;
+      resetWalk();
+      state.animating = true;
+      const opens = randomUnique(MAX_OPEN, N);
+      let found = false;
+      for (let i = 0; i < opens.length; i++) {
+        const d = opens[i];
+        state.randomOpened.add(d);
+        if (state.perm[d] === prisoner) {
+          state.hitNode = d;
+          found = true;
+        }
+        renderCycleSvg();
+        renderDrawers();
+        if (i < 12) await sleep(110);
+      }
+      if (found) {
+        log(`Random strategy: prisoner ${prisoner + 1} got lucky and found their number.`, 'good');
+      } else {
+        log(`Random strategy: prisoner ${prisoner + 1} failed this run.`, 'bad');
+      }
+      state.animating = false;
+    }
+
+    function allSurviveCycle(perm) {
+      const { cycles } = analyzeCycles(perm);
+      return cycles.every(c => c.length <= MAX_OPEN);
+    }
+
+    function onePrisonerRandomSucceeds(prisoner, perm) {
+      const picks = randomUnique(MAX_OPEN, N);
+      for (const d of picks) if (perm[d] === prisoner) return true;
+      return false;
+    }
+
+    function allSurviveRandom(perm) {
+      for (let p = 0; p < N; p++) {
+        if (!onePrisonerRandomSucceeds(p, perm)) return false;
+      }
+      return true;
+    }
+
+    async function runSimulation(total) {
+      if (state.simRunning) return;
+      state.simRunning = true;
+      const token = ++state.simToken;
+      let trials = 0, rWin = 0, cWin = 0;
+
+      const updateUi = () => {
+        els.simTrials.textContent = String(trials);
+        els.simRandom.textContent = String(rWin);
+        els.simCycle.textContent = String(cWin);
+        const rPct = trials ? (100 * rWin / trials) : 0;
+        const cPct = trials ? (100 * cWin / trials) : 0;
+        els.simRandomPct.textContent = `${rPct.toFixed(2)}%`;
+        els.simCyclePct.textContent = `${cPct.toFixed(2)}%`;
+        els.barRandom.style.height = `${Math.max(2, rPct)}%`;
+        els.barCycle.style.height = `${Math.max(2, cPct)}%`;
+      };
+
+      log(`Simulation started: ${total} trials...`);
+
+      while (trials < total && state.simToken === token) {
+        const chunk = Math.min(20, total - trials);
+        for (let i = 0; i < chunk; i++) {
+          const perm = shuffledPermutation(N);
+          if (allSurviveRandom(perm)) rWin++;
+          if (allSurviveCycle(perm)) cWin++;
+          trials++;
+        }
+        updateUi();
+        await sleep(16);
+      }
+
+      if (state.simToken !== token) {
+        log('Simulation stopped.');
+      } else {
+        log(`Simulation finished. Random ${((rWin / trials) * 100).toFixed(3)}%, cycle ${((cWin / trials) * 100).toFixed(2)}%.`, 'good');
+      }
+
+      state.simRunning = false;
+    }
+
+    function initializePermutation() {
+      state.perm = shuffledPermutation(N);
+      const res = analyzeCycles(state.perm);
+      state.cycles = res.cycles;
+      state.cycleByNode = res.cycleByNode;
+      state.revealedAll = false;
+      resetWalk();
+      updateSummaries();
+      renderCycleSvg();
+      renderDrawers();
+    }
+
+    els.shuffleBtn.addEventListener('click', () => {
+      initializePermutation();
+      log('New permutation shuffled.');
+    });
+
+    els.revealBtn.addEventListener('click', () => {
+      state.revealedAll = !state.revealedAll;
+      els.revealBtn.textContent = state.revealedAll ? 'Hide slips' : 'Reveal all slips';
+      renderDrawers();
+    });
+
+    els.resetWalkBtn.addEventListener('click', () => {
+      resetWalk();
+      log('Walkthrough reset.');
+    });
+
+    function selectedPrisoner() {
+      let p = Number(els.prisonerInput.value || '1');
+      p = Math.max(1, Math.min(100, p));
+      els.prisonerInput.value = p;
+      return p - 1;
+    }
+
+    els.cycleStepBtn.addEventListener('click', async () => {
+      await cycleWalk(selectedPrisoner());
+    });
+
+    els.randomTryBtn.addEventListener('click', async () => {
+      await randomTry(selectedPrisoner());
+    });
+
+    els.sim100Btn.addEventListener('click', () => runSimulation(100));
+    els.sim1000Btn.addEventListener('click', () => runSimulation(1000));
+    els.stopSimBtn.addEventListener('click', () => {
+      state.simToken++;
+      state.simRunning = false;
+    });
+
+    initializePermutation();
+    log('Welcome. Shuffle and inspect the cycle map.');
+  </script>
+</body>
+</html>
